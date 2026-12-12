@@ -17,6 +17,12 @@ from robot_core.settings import Settings
 # Écart entre deux envois successifs d'une même commande (répétitions au début).
 REPEAT_GAP = 0.05
 
+# Message affiché à l'utilisateur quand le robot n'acquitte pas un message.
+ACK_ERROR = (
+    "problème lors de la réception du message par le robot "
+    "(accusé de réception absent ou incorrect : vérifier la connexion et le firmware du robot)"
+)
+
 
 class RobotClient:
     """Connexion au robot, à utiliser comme gestionnaire de contexte.
@@ -150,13 +156,20 @@ class RobotClient:
         self._wait_ack(seq)
 
     def _wait_ack(self, seq: int) -> None:
-        """Lit la réponse du robot et vérifie qu'elle acquitte le message `seq`."""
+        """Lit la réponse du robot et vérifie qu'elle acquitte le message `seq`.
+
+        Délai dépassé, connexion coupée ou réponse incorrecte donnent la même erreur,
+        affichée telle quelle à l'utilisateur.
+        """
         expected = encode_ack(seq)
         reply = b""
-        while len(reply) < len(expected):
-            chunk = self._socket.recv(len(expected) - len(reply))
-            if not chunk:
-                raise RobotLinkError(f"connexion fermée par le robot, pas d'ACK pour {seq}")
-            reply += chunk
+        try:
+            while len(reply) < len(expected):
+                chunk = self._socket.recv(len(expected) - len(reply))
+                if not chunk:
+                    raise RobotLinkError(ACK_ERROR)
+                reply += chunk
+        except OSError as error:
+            raise RobotLinkError(ACK_ERROR) from error
         if reply != expected:
-            raise RobotLinkError(f"ACK incorrect pour le message {seq} : {reply.hex(' ')}")
+            raise RobotLinkError(ACK_ERROR)

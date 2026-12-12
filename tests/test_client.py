@@ -1,5 +1,6 @@
 import socket
 import threading
+import time
 
 import pytest
 
@@ -47,4 +48,21 @@ def test_wrong_ack_raises_link_error() -> None:
     settings = Settings(host="127.0.0.1", port=server.getsockname()[1])
     with pytest.raises(RobotLinkError), RobotClient(settings) as client:
         client.run([Move(axis=Axis.FORWARD, intensity=100, duration=0.05)])
+    server.close()
+
+
+def test_silent_robot_raises_user_facing_link_error() -> None:
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def mute_robot() -> None:
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(1024)
+            time.sleep(1)  # ne répond jamais dans le délai
+
+    threading.Thread(target=mute_robot, daemon=True).start()
+    settings = Settings(host="127.0.0.1", port=server.getsockname()[1], timeout=0.2)
+    with pytest.raises(RobotLinkError, match="réception du message par le robot"):
+        with RobotClient(settings) as client:
+            client.run([Move(axis=Axis.FORWARD, intensity=100, duration=0.05)])
     server.close()
