@@ -3,7 +3,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import STOP_PAYLOAD, FakeRobot, wait_until
+from conftest import FakeRobot, wait_until
 from flask import Flask
 from flask.testing import FlaskClient
 
