@@ -6,14 +6,19 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from robot_web.controller import RobotController
+from robot_core.protocol import encode_ack
 from robot_core.settings import Settings
+
+# En-tête (6 octets) : sync(2), version, type, séquence, longueur. Puis charge utile et CRC (2).
+HEADER_SIZE = 6
+CRC_SIZE = 2
 
 
 class FakeRobot:
-    """Faux récepteur TCP local qui enregistre tous les octets reçus."""
+    """Faux récepteur TCP local : enregistre les messages reçus et répond par un ACK."""
 
     def __init__(self) -> None:
-        self.received = bytearray()
+        self.messages: list[bytes] = []  # messages complets, dans l'ordre de réception
         self.connections = 0  # nombre de connexions reçues
         self._server = socket.create_server(("127.0.0.1", 0))
         self._server.settimeout(0.1)
@@ -25,8 +30,11 @@ class FakeRobot:
         return Settings(host="127.0.0.1", port=self.port)
 
     def frames(self) -> list[bytes]:
-        data = bytes(self.received)
-        return [data[i : i + 12] for i in range(0, len(data), 12)]
+        return list(self.messages)
+
+    def types(self) -> list[int]:
+        """Type de chaque message reçu (MOVE, STOP...)."""
+        return [message[3] for message in self.messages]
 
     def close(self) -> None:
         self._stopped.set()
@@ -44,9 +52,16 @@ class FakeRobot:
             threading.Thread(target=self._drain, args=(connection,), daemon=True).start()
 
     def _drain(self, connection: socket.socket) -> None:
+        pending = b""
         with connection:
             while chunk := connection.recv(1024):
-                self.received.extend(chunk)
+                pending += chunk
+                while len(pending) >= HEADER_SIZE and (
+                    size := HEADER_SIZE + pending[5] + CRC_SIZE
+                ) <= len(pending):
+                    message, pending = pending[:size], pending[size:]
+                    self.messages.append(message)
+                    connection.sendall(encode_ack(message[4]))
 
 
 @pytest.fixture

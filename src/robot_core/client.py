@@ -1,6 +1,7 @@
 """Client TCP exécutant des instructions sur le robot."""
 
 import contextlib
+import functools
 import select
 import socket
 import threading
@@ -8,8 +9,9 @@ from collections.abc import Callable, Iterable
 from types import TracebackType
 from typing import Self
 
+from robot_core.errors import RobotLinkError
 from robot_core.instructions import Instruction, Move, Sleep
-from robot_core.protocol import STOP_FRAME, encode_move
+from robot_core.protocol import encode_ack, encode_move, encode_stop
 from robot_core.settings import Settings
 
 # Écart entre deux envois successifs d'une même commande (répétitions au début).
@@ -20,12 +22,14 @@ class RobotClient:
     """Connexion au robot, à utiliser comme gestionnaire de contexte.
 
     Une commande est envoyée `repeat` fois au début, puis rien pendant sa durée.
-    Le robot s'arrête à la fin de la durée grâce à une trame d'arrêt. Le récepteur
+    Le robot s'arrête à la fin de la durée grâce à un ordre d'arrêt. Le récepteur
     coupe la connexion après 3 s sans donnée : une commande de plus de 3 s ne peut donc
     pas être arrêtée à temps par ce client (voir CLAUDE.md).
 
-    À la sortie du contexte (y compris sur erreur ou Ctrl-C), une trame d'arrêt est
-    envoyée. Positionner `cancel` interrompt l'exécution en cours.
+    Chaque message porte un numéro de séquence et attend l'ACK du robot.
+
+    À la sortie du contexte (y compris sur erreur ou Ctrl-C), un ordre d'arrêt est
+    envoyé. Positionner `cancel` interrompt l'exécution en cours.
     """
 
     def __init__(
@@ -34,6 +38,7 @@ class RobotClient:
         self._settings = settings
         self._cancel = cancel if cancel is not None else threading.Event()
         self._socket: socket.socket | None = None
+        self._seq = 0  # numéro de séquence du prochain message (0 à 255)
         self._robot_moving = False  # vrai tant qu'une trame de mouvement n'a pas été arrêtée
         self._pending_repeat = 1
 
@@ -64,11 +69,11 @@ class RobotClient:
         )
 
     def close(self) -> None:
-        """Envoie une trame d'arrêt puis ferme la connexion ; sans effet si elle est fermée."""
+        """Envoie un ordre d'arrêt puis ferme la connexion ; sans effet si elle est fermée."""
         if self._socket is None:
             return
-        with contextlib.suppress(OSError):
-            self._socket.sendall(STOP_FRAME)
+        with contextlib.suppress(OSError, RobotLinkError):
+            self._send(encode_stop)
         self._socket.close()
         self._socket = None
 
@@ -95,7 +100,7 @@ class RobotClient:
     ) -> None:
         """Exécute les instructions une à une ; `on_step` reçoit le rang (à partir de 1).
 
-        Deux déplacements enchaînés ne sont pas séparés par une trame d'arrêt : le second
+        Deux déplacements enchaînés ne sont pas séparés par un ordre d'arrêt : le second
         remplace le premier. Un arrêt est envoyé à la fin de la série, ou à l'interruption.
         """
         items = list(instructions)
@@ -110,29 +115,48 @@ class RobotClient:
         finally:
             if self._robot_moving:
                 self._robot_moving = False
-                with contextlib.suppress(OSError):
-                    self._send_burst(STOP_FRAME, self._pending_repeat)
+                with contextlib.suppress(OSError, RobotLinkError):
+                    self._send_burst(encode_stop, self._pending_repeat)
 
     def _execute(self, instruction: Instruction, followed_by_move: bool) -> None:
         match instruction:
             case Move(axis=axis, intensity=intensity, duration=duration, repeat=repeat):
-                self._send_burst(encode_move(axis, intensity), repeat)
+                self._send_burst(functools.partial(encode_move, axis, intensity), repeat)
                 self._cancel.wait(duration)
                 self._pending_repeat = repeat
                 if followed_by_move:
                     self._robot_moving = True
                 else:
                     # Arrêt à la fin de la durée : sans lui, le robot garde la dernière trame.
-                    self._send_burst(STOP_FRAME, repeat)
+                    self._send_burst(encode_stop, repeat)
             case Sleep(duration=duration):
-                self._send_burst(STOP_FRAME, 1)
+                self._send_burst(encode_stop, 1)
                 self._cancel.wait(duration)
 
-    def _send_burst(self, frame: bytes, count: int) -> None:
-        """Envoie `frame` `count` fois, espacées de `REPEAT_GAP`."""
-        if self._socket is None:
-            raise RuntimeError("client non connecté : utiliser `with RobotClient(...)`")
+    def _send_burst(self, build: Callable[[int], bytes], count: int) -> None:
+        """Envoie `count` messages, espacés de `REPEAT_GAP`, chacun avec son propre numéro."""
         for index in range(count):
             if index:
                 self._cancel.wait(REPEAT_GAP)
-            self._socket.sendall(frame)
+            self._send(build)
+
+    def _send(self, build: Callable[[int], bytes]) -> None:
+        """Envoie un message (`build` reçoit son numéro de séquence) et attend son ACK."""
+        if self._socket is None:
+            raise RuntimeError("client non connecté : utiliser `with RobotClient(...)`")
+        seq = self._seq
+        self._seq = (self._seq + 1) % 256
+        self._socket.sendall(build(seq))
+        self._wait_ack(seq)
+
+    def _wait_ack(self, seq: int) -> None:
+        """Lit la réponse du robot et vérifie qu'elle acquitte le message `seq`."""
+        expected = encode_ack(seq)
+        reply = b""
+        while len(reply) < len(expected):
+            chunk = self._socket.recv(len(expected) - len(reply))
+            if not chunk:
+                raise RobotLinkError(f"connexion fermée par le robot, pas d'ACK pour {seq}")
+            reply += chunk
+        if reply != expected:
+            raise RobotLinkError(f"ACK incorrect pour le message {seq} : {reply.hex(' ')}")

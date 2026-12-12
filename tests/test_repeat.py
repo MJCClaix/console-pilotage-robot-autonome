@@ -6,14 +6,14 @@ from conftest import FakeRobot, wait_until
 from robot_cli.cli import build_parser, main
 from robot_core.client import RobotClient
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import STOP_FRAME, encode_move
+from robot_core.protocol import MOVE, STOP, encode_move
 from robot_web.app import create_app
 from robot_web.controller import RobotController
 from robot_web.script_store import ScriptStore
 
 
 def _move_frames(robot: FakeRobot) -> int:
-    return sum(1 for frame in robot.frames() if frame == encode_move(Axis.FORWARD, 100))
+    return robot.types().count(MOVE)
 
 
 def test_default_sends_the_command_once(robot: FakeRobot) -> None:
@@ -30,8 +30,8 @@ def test_repeat_sends_the_command_n_times_then_stops_repeating(robot: FakeRobot)
     assert wait_until(lambda: len(robot.frames()) >= 7)
     frames = robot.frames()
     assert _move_frames(robot) == 3
-    assert frames[:3] == [encode_move(Axis.FORWARD, 100)] * 3
-    assert frames[3:] == [STOP_FRAME] * (len(frames) - 3)
+    assert frames[:3] == [encode_move(Axis.FORWARD, 100, seq) for seq in range(3)]
+    assert robot.types()[3:] == [STOP] * (len(frames) - 3)
 
 
 def test_sleep_holds_no_move_after_a_move(robot: FakeRobot) -> None:

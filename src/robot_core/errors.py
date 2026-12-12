@@ -19,6 +19,10 @@ class SettingsError(RobotConsoleError):
     """Réglages de connexion illisibles ou invalides."""
 
 
+class RobotLinkError(RobotConsoleError):
+    """Le robot n'a pas acquitté un message (connexion coupée ou réponse incorrecte)."""
+
+
 def describe_validation_error(error: ValidationError) -> str:
     """Résume une erreur de validation pydantic en une phrase lisible."""
     return "; ".join(

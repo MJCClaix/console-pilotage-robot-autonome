@@ -8,7 +8,7 @@ from robot_cli import cli
 from robot_cli.repl import PROMPT, run_console
 from robot_core.client import RobotClient
 from robot_core.instructions import Axis, Instruction, Move, Sleep
-from robot_core.protocol import STOP_FRAME, encode_move
+from robot_core.protocol import STOP, encode_move
 
 
 class ScriptedInput:
@@ -117,8 +117,8 @@ def test_console_drives_a_robot_end_to_end(robot: FakeRobot) -> None:
             client.run(instructions)
 
     run_console(execute, scripted("forward(50, 0.05)", "exit()"))
-    assert wait_until(lambda: robot.frames()[-1:] == [STOP_FRAME])
-    assert robot.frames()[0] == encode_move(Axis.FORWARD, 50)
+    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert robot.frames()[0] == encode_move(Axis.FORWARD, 50, 0)
 
 
 
