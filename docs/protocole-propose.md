@@ -1,14 +1,13 @@
 # Proposition de protocole WiFi PC ↔ robot
 
-> **Statut : proposition, non implémentée.** L'outil actuel utilise encore le protocole existant
-> du récepteur `WiFiClient.ino` (voir la section « Protocole actuel »).
+> **Statut : partiellement implémenté.** Implémenté côté console : format des messages (3.1), types MOVE, STOP et ACK (3.2), CRC-16, attente de l'ACK. Pas encore implémenté : NACK, PING, watchdog de 300 ms (3.3, 3.4), sécurité d'accès (4). Le firmware du récepteur doit suivre ce format.
 
-## 1. Protocole actuel (rappel)
+## 1. Protocole précédent (rappel)
 
 - TCP, port 80, IP fixe `192.168.1.3`, un seul client à la fois.
-- Trame de 12 octets, sans en-tête : 3 entiers 32 bits signés big-endian
+- Ancien format (remplacé) : trame de 12 octets, sans en-tête : 3 entiers 32 bits signés big-endian
   `[avant/arrière][translation][rotation]`.
-- Aucune réponse. Fermeture de la connexion après 3 s sans données.
+- Ancien format : aucune réponse. Fermeture de la connexion après 3 s sans données.
 - L'ESP8266 retransmet les 3 valeurs en `int16` little-endian au contrôleur (I2C, adresse 27).
 
 ## 2. Défauts à corriger

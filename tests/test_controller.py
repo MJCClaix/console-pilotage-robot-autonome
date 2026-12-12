@@ -3,7 +3,7 @@ from conftest import FakeRobot, wait_until
 
 from robot_web.controller import BusyError, RobotController, RunOutcome
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import STOP_FRAME
+from robot_core.protocol import STOP
 from robot_core.settings import Settings
 
 LONG_MOVE = [Move(axis=Axis.FORWARD, intensity=10, duration=30)]
@@ -15,7 +15,7 @@ def test_run_completes(controller: RobotController, robot: FakeRobot) -> None:
     status = controller.status()
     assert status.outcome is RunOutcome.COMPLETED
     assert status.run_id == 1
-    assert wait_until(lambda: robot.frames()[-1:] == [STOP_FRAME])
+    assert wait_until(lambda: robot.types()[-1:] == [STOP])
 
 
 def test_second_run_is_refused_while_running(controller: RobotController) -> None:

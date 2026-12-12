@@ -7,7 +7,7 @@ from conftest import FakeRobot, wait_until
 from robot_core.client import RobotClient
 from robot_core.errors import InstructionError
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import STOP_FRAME, encode_move
+from robot_core.protocol import MOVE, STOP, encode_move, encode_stop
 from robot_core.script import parse_line
 from robot_web.app import create_app
 from robot_web.controller import RobotController
@@ -35,9 +35,9 @@ def test_chained_moves_have_no_stop_frame_between_them(robot: FakeRobot) -> None
         )
     assert wait_until(lambda: len(robot.frames()) >= 3)
     frames = robot.frames()
-    assert frames[0] == encode_move(Axis.FORWARD, 100)
-    assert frames[1] == encode_move(Axis.ROTATION, 50)  # pas de trame nulle entre les deux
-    assert frames[2] == STOP_FRAME                       # arrêt à la fin de la série
+    assert frames[0] == encode_move(Axis.FORWARD, 100, 0)
+    assert frames[1] == encode_move(Axis.ROTATION, 50, 1)  # pas de trame nulle entre les deux
+    assert frames[2] == encode_stop(2)                       # arrêt à la fin de la série
 
 
 def test_interrupting_a_chain_still_stops_the_robot(robot: FakeRobot) -> None:
@@ -50,8 +50,8 @@ def test_interrupting_a_chain_still_stops_the_robot(robot: FakeRobot) -> None:
                 Move(axis=Axis.ROTATION, intensity=50, duration=30),
             ]
         )
-    assert wait_until(lambda: robot.frames()[-1:] == [STOP_FRAME])
-    assert encode_move(Axis.ROTATION, 50) not in robot.frames()
+    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert robot.types().count(MOVE) == 1  # le mouvement de rotation n'a jamais été envoyé
 
 
 def test_web_list_parse_returns_repeat(tmp_path: Path, robot: FakeRobot) -> None:
