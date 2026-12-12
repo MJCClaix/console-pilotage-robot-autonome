@@ -1,7 +1,7 @@
 import pytest
 
 from robot_core.instructions import Axis
-from robot_core.protocol import ACK, ACK_SIZE, MOVE, STOP, crc16, encode_ack, encode_move, encode_stop
+from robot_core.protocol import ACK, ACK_SIZE, MOVE, crc16, encode_ack, encode_message, encode_move, encode_stop
 
 
 def test_crc16_matches_the_standard_check_value() -> None:
@@ -25,10 +25,8 @@ def test_move_fills_only_its_axis() -> None:
     assert encode_move(Axis.ROTATION, -5, 0)[6:12] == b"\x00\x00\x00\x00\xff\xfb"
 
 
-def test_stop_message_has_no_payload() -> None:
-    frame = encode_stop(3)
-    assert frame[3] == STOP and frame[5] == 0
-    assert len(frame) == 8
+def test_stop_is_a_zero_move() -> None:
+    assert encode_stop(3) == encode_message(MOVE, 3, bytes(6))
 
 
 def test_ack_is_the_expected_reply() -> None:

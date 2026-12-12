@@ -3,12 +3,12 @@ import threading
 
 import pytest
 
-from conftest import FakeRobot, wait_until
+from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 
 from robot_core.client import RobotClient
 from robot_core.errors import RobotLinkError
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import ACK_SIZE, STOP, encode_move
+from robot_core.protocol import ACK_SIZE, encode_move
 from robot_core.settings import Settings
 
 
@@ -17,7 +17,7 @@ def test_client_sends_frames_then_stop_frame(robot: FakeRobot) -> None:
         client.run(
             [Move(axis=Axis.FORWARD, intensity=100, duration=0.05), Sleep(duration=0.05)]
         )
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
     assert robot.frames()[0] == encode_move(Axis.FORWARD, 100, 0)
 
 
@@ -31,7 +31,7 @@ def test_cancel_interrupts_a_long_move(robot: FakeRobot) -> None:
             on_step=steps.append,
         )
     assert steps == [1]  # la seconde instruction n'a jamais démarré
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
 
 
 def test_wrong_ack_raises_link_error() -> None:

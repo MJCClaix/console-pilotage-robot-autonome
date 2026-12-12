@@ -2,13 +2,13 @@ import io
 from collections.abc import Iterator, Sequence
 
 import pytest
-from conftest import FakeRobot, wait_until
+from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 
 from robot_cli import cli
 from robot_cli.repl import PROMPT, run_console
 from robot_core.client import RobotClient
 from robot_core.instructions import Axis, Instruction, Move, Sleep
-from robot_core.protocol import STOP, encode_move
+from robot_core.protocol import encode_move
 
 
 class ScriptedInput:
@@ -117,7 +117,7 @@ def test_console_drives_a_robot_end_to_end(robot: FakeRobot) -> None:
             client.run(instructions)
 
     run_console(execute, scripted("forward(50, 0.05)", "exit()"))
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
     assert robot.frames()[0] == encode_move(Axis.FORWARD, 50, 0)
 
 

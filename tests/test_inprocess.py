@@ -2,11 +2,11 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import FakeRobot, wait_until
+from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 from flask.testing import FlaskClient
 
 from robot_cli.cli import run_in_process
-from robot_core.protocol import STOP, encode_move
+from robot_core.protocol import encode_move
 from robot_core.instructions import Axis
 from robot_web.app import create_app
 from robot_web.controller import RobotController
@@ -34,7 +34,7 @@ def test_driving_command_runs_the_real_cli_in_process(tmp_path: Path, robot: Fak
     client = _client(tmp_path, robot, run_in_process)
     response = client.post("/api/terminal", json={"line": "send --forward 100 0.05"}).get_json()
     assert response == {"output": "", "exit_code": 0}
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
     assert robot.frames()[0] == encode_move(Axis.FORWARD, 100, 0)
 
 
@@ -62,5 +62,5 @@ def test_stop_interrupts_a_cli_command_running_in_process(tmp_path: Path, robot:
     thread.join(timeout=10)
     assert responses and responses[0]["exit_code"] == 130
     assert "interrompu" in str(responses[0]["output"])
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
     assert client.get("/api/status").get_json()["outcome"] == "stopped"

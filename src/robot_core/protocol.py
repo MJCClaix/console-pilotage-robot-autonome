@@ -16,7 +16,6 @@ SYNC = b"\xaa\x55"
 VERSION = 1
 
 MOVE = 0x01  # charge utile : 3 × int16 [avant/arrière][translation][rotation]
-STOP = 0x02  # charge utile vide
 ACK = 0x81  # charge utile vide, séquence du message acquitté
 
 MOVE_FORMAT = ">hhh"
@@ -46,16 +45,21 @@ def encode_message(msg_type: int, seq: int, payload: bytes = b"") -> bytes:
     return SYNC + body + struct.pack(">H", crc16(body))
 
 
+def encode_move_values(forward: int, translation: int, rotation: int, seq: int) -> bytes:
+    """Encode un déplacement avec les trois valeurs (int16 signés)."""
+    return encode_message(MOVE, seq, struct.pack(MOVE_FORMAT, forward, translation, rotation))
+
+
 def encode_move(axis: Axis, intensity: int, seq: int) -> bytes:
     """Encode une commande sur un seul axe, les autres restant à zéro."""
     values = [0, 0, 0]
     values[AXIS_SLOT[axis]] = intensity
-    return encode_message(MOVE, seq, struct.pack(MOVE_FORMAT, *values))
+    return encode_move_values(*values, seq)
 
 
 def encode_stop(seq: int) -> bytes:
-    """Encode l'ordre d'arrêt immédiat."""
-    return encode_message(STOP, seq)
+    """Encode l'arrêt : un déplacement nul sur les trois axes."""
+    return encode_move_values(0, 0, 0, seq)
 
 
 def encode_ack(seq: int) -> bytes:

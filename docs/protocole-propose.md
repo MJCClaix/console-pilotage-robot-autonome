@@ -1,6 +1,6 @@
 # Proposition de protocole WiFi PC ↔ robot
 
-> **Statut : partiellement implémenté.** Implémenté côté console : format des messages (3.1), types MOVE, STOP et ACK (3.2), CRC-16, attente de l'ACK. Pas encore implémenté : NACK, PING, watchdog de 300 ms (3.3, 3.4), sécurité d'accès (4). Le firmware du récepteur doit suivre ce format.
+> **Statut : partiellement implémenté.** Implémenté côté console : format des messages (3.1), types MOVE et ACK (3.2), CRC-16, attente de l'ACK. Pas encore implémenté : NACK, PING, watchdog de 300 ms (3.3, 3.4), sécurité d'accès (4). Le firmware du récepteur doit suivre ce format.
 
 ## 1. Protocole précédent (rappel)
 
@@ -51,7 +51,6 @@ Du PC vers le robot :
 | Type | Nom | Charge utile |
 |------|-----|--------------|
 | `0x01` | MOVE | 3 × `int16` : avant/arrière, translation, rotation (6 octets) |
-| `0x02` | STOP | vide : arrêt immédiat |
 | `0x03` | PING | vide |
 
 Du robot vers le PC :
@@ -76,7 +75,7 @@ Soit 14 octets au total pour un MOVE.
    longueur, puis la charge utile et le CRC.
 2. **Validation** : si le CRC, la version ou le type est invalide, rejeter le message, répondre
    NACK et reprendre la recherche de `AA 55` à l'octet suivant l'en-tête rejeté.
-3. **Exécution** : transmettre MOVE/STOP au contrôleur par I2C, puis répondre ACK.
+3. **Exécution** : transmettre le MOVE au contrôleur par I2C (un MOVE nul arrête le robot), puis répondre ACK.
 4. **Watchdog** : si aucun message valide n'est reçu pendant **300 ms** (valeur à ajuster),
    envoyer `(0, 0, 0)` au contrôleur. Le PC doit donc renvoyer MOVE en continu
    (toutes les 100 ms environ) tant qu'une commande est active.
@@ -96,10 +95,10 @@ Soit 14 octets au total pour un MOVE.
 
 ### 3.5 Comportement du client (PC)
 
-- Envoie MOVE toutes les ~100 ms pendant la durée d'une instruction, puis STOP.
+- Envoie MOVE toutes les ~100 ms pendant la durée d'une instruction, puis un MOVE nul (arrêt).
 - Compare le numéro de séquence des ACK/NACK reçus ; signale une erreur si les ACK cessent ou
   si un NACK arrive.
-- Envoie STOP à la sortie, y compris sur erreur ou Ctrl-C (comme aujourd'hui).
+- Envoie un MOVE nul à la sortie, y compris sur erreur ou Ctrl-C (comme aujourd'hui).
 
 ## 4. Sécurité d'accès
 

@@ -1,19 +1,19 @@
 from pathlib import Path
 
 import pytest
-from conftest import FakeRobot, wait_until
+from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 
 from robot_cli.cli import build_parser, main
 from robot_core.client import RobotClient
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import MOVE, STOP, encode_move
+from robot_core.protocol import encode_move
 from robot_web.app import create_app
 from robot_web.controller import RobotController
 from robot_web.script_store import ScriptStore
 
 
 def _move_frames(robot: FakeRobot) -> int:
-    return robot.types().count(MOVE)
+    return robot.payloads().count(encode_move(Axis.FORWARD, 100, 0)[6:12])
 
 
 def test_default_sends_the_command_once(robot: FakeRobot) -> None:
@@ -31,7 +31,7 @@ def test_repeat_sends_the_command_n_times_then_stops_repeating(robot: FakeRobot)
     frames = robot.frames()
     assert _move_frames(robot) == 3
     assert frames[:3] == [encode_move(Axis.FORWARD, 100, seq) for seq in range(3)]
-    assert robot.types()[3:] == [STOP] * (len(frames) - 3)
+    assert robot.payloads()[3:] == [STOP_PAYLOAD] * (len(frames) - 3)
 
 
 def test_sleep_holds_no_move_after_a_move(robot: FakeRobot) -> None:

@@ -2,12 +2,12 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import FakeRobot, wait_until
+from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 
 from robot_core.client import RobotClient
 from robot_core.errors import InstructionError
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import MOVE, STOP, encode_move, encode_stop
+from robot_core.protocol import encode_move, encode_stop
 from robot_core.script import parse_line
 from robot_web.app import create_app
 from robot_web.controller import RobotController
@@ -50,8 +50,8 @@ def test_interrupting_a_chain_still_stops_the_robot(robot: FakeRobot) -> None:
                 Move(axis=Axis.ROTATION, intensity=50, duration=30),
             ]
         )
-    assert wait_until(lambda: robot.types()[-1:] == [STOP])
-    assert robot.types().count(MOVE) == 1  # le mouvement de rotation n'a jamais été envoyé
+    assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
+    assert encode_move(Axis.ROTATION, 50, 0)[6:12] not in robot.payloads()  # jamais envoyé
 
 
 def test_web_list_parse_returns_repeat(tmp_path: Path, robot: FakeRobot) -> None:

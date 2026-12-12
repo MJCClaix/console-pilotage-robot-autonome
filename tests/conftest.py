@@ -33,8 +33,12 @@ class FakeRobot:
         return list(self.messages)
 
     def types(self) -> list[int]:
-        """Type de chaque message reçu (MOVE, STOP...)."""
+        """Type de chaque message reçu."""
         return [message[3] for message in self.messages]
+
+    def payloads(self) -> list[bytes]:
+        """Charge utile de chaque message reçu (trois int16 pour un MOVE)."""
+        return [message[6 : 6 + message[5]] for message in self.messages]
 
     def close(self) -> None:
         self._stopped.set()
@@ -84,3 +88,6 @@ def wait_until(condition: Callable[[], bool], timeout: float = 3.0) -> bool:
             return True
         time.sleep(0.01)
     return condition()
+
+# Un déplacement nul sur les trois axes : c'est l'arrêt du robot.
+STOP_PAYLOAD = bytes(6)
