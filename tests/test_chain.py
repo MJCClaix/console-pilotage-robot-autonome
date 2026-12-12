@@ -51,7 +51,7 @@ def test_interrupting_a_chain_still_stops_the_robot(robot: FakeRobot) -> None:
             ]
         )
     assert wait_until(lambda: robot.payloads()[-1:] == [STOP_PAYLOAD])
-    assert encode_move(Axis.ROTATION, 50, 0)[6:12] not in robot.payloads()  # jamais envoyé
+    assert encode_move(Axis.ROTATION, 50, 0)[4:10] not in robot.payloads()  # jamais envoyé
 
 
 def test_web_list_parse_returns_repeat(tmp_path: Path, robot: FakeRobot) -> None:

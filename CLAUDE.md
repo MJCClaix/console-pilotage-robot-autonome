@@ -17,7 +17,7 @@ Trois paquets : une bibliothèque partagée et deux applications **indépendante
 
 ### `robot_core/` — bibliothèque partagée
 - `instructions.py` : modèles pydantic `Move` / `Sleep` (frozen), `Axis` en `StrEnum`, validation (intensité ±255 à vérifier côté robot).
-- `protocol.py` : messages `AA 55 | version | type | séquence | longueur | charge utile | CRC-16` (MOVE = 3 int16 big-endian `[avant/arrière][translation][rotation]`, arrêt = MOVE nul, ACK attendu après chaque message) (récepteur ESP8266, TCP, défaut 192.168.1.3:80).
+- `protocol.py` : message `AA 55 | destinataire 0x52 | séquence | 3 × int16 big-endian [avant/arrière][translation][rotation] | CRC-16` (12 octets) ; arrêt = déplacement nul ; ACK `AA 55 | séquence | CRC-16` attendu après chaque message (récepteur Arduino UNO R4 WiFi, TCP, défaut 192.168.1.3:80).
 - `client.py` : `RobotClient` ; une commande est envoyée `repeat` fois au début (défaut 1, max 10, espacées de 0,05 s), puis plus rien pendant sa durée, puis une trame d'arrêt (sauf si le mouvement est suivi d'un autre mouvement : pas de trame nulle entre les deux). Pas de renvoi périodique : le récepteur coupe après 3 s sans donnée, donc **une commande de plus de ~3 s ne peut pas être arrêtée par ce client**. Interruptible via un `threading.Event` (`cancel`).
 - `script.py` : langage `.rbs` (`forward/translate/rotate(intensité, durée[, envois])`, `sleep(durée)`, `#` commentaires).
 - `settings.py` : modèle pydantic `Settings`, persisté dans `config/settings.json` à la racine du projet.

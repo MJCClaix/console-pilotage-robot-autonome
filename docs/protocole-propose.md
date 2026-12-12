@@ -1,128 +1,89 @@
-# Proposition de protocole WiFi PC ↔ robot
+# Protocole WiFi PC ↔ robot
 
-> **Statut : partiellement implémenté.** Implémenté côté console : format des messages (3.1), types MOVE et ACK (3.2), CRC-16, attente de l'ACK. Pas encore implémenté : NACK, PING, watchdog de 300 ms (3.3, 3.4), sécurité d'accès (4). Le firmware du récepteur doit suivre ce format.
+> **Statut : implémenté côté console (`protocol.py`, `client.py`) et côté firmware (`WiFiClient.ino`).**
+> Restent à faire : NACK, watchdog de 300 ms, sécurité d'accès (sections 4).
 
-## 1. Protocole précédent (rappel)
+## 1. Ancien format (remplacé)
 
 - TCP, port 80, IP fixe `192.168.1.3`, un seul client à la fois.
-- Ancien format (remplacé) : trame de 12 octets, sans en-tête : 3 entiers 32 bits signés big-endian
-  `[avant/arrière][translation][rotation]`.
-- Ancien format : aucune réponse. Fermeture de la connexion après 3 s sans données.
-- L'ESP8266 retransmet les 3 valeurs en `int16` little-endian au contrôleur (I2C, adresse 27).
+- Trame de 12 octets, sans en-tête : 3 entiers 32 bits signés big-endian.
+- Aucune réponse. Fermeture de la connexion après 3 s sans données.
 
-## 2. Défauts à corriger
+## 2. Défauts corrigés
 
-| # | Défaut | Conséquence |
-|---|--------|-------------|
-| 1 | Pas d'en-tête ni de délimiteur | Un octet perdu décale toutes les trames suivantes, sans reprise possible |
-| 2 | Pas de somme de contrôle ni de validation | Une trame corrompue est transmise telle quelle aux moteurs |
-| 3 | Aucune réponse du robot | Le PC ne sait pas si l'ordre est reçu ni exécuté |
-| 4 | Pas d'arrêt de sécurité côté ESP | Si le lien coupe, la dernière commande peut rester active (selon le contrôleur, non vérifié) |
-| 5 | Pas d'authentification | Tout client du réseau peut piloter le robot |
-| 6 | Code de décodage trompeur (`decode_int16`), mot de passe WiFi en dur, `delay(50)` dans la boucle | Maintenabilité et réactivité réduites |
-| 7 | Endianness différente entre TCP (big) et I2C (little) | Risque d'erreur |
+| # | Défaut | Correction |
+|---|--------|------------|
+| 1 | Pas de délimiteur : un octet perdu décale toutes les trames suivantes | Synchro `AA 55` : le récepteur se resynchronise sur la trame suivante |
+| 2 | Aucune validation : une trame corrompue va aux moteurs | CRC-16 sur tout le message |
+| 3 | Aucune réponse : le PC ne sait pas si l'ordre est reçu | ACK pour chaque message valide, attendu par le PC |
+| 4 | Valeurs en int32 | Valeurs en int16, suffisantes pour la plage de commande |
 
-## 3. Protocole proposé
+## 3. Format
 
-On garde **TCP** (fiable, ordonné, simple sur ESP8266). On change le format des messages et
-le comportement de sécurité.
+Tous les entiers sont **big-endian**. Le CRC-16/CCITT-FALSE (polynôme `0x1021`, initialisation `0xFFFF`) porte sur tous les octets entre la synchro et le CRC.
 
-### 3.1 Format d'un message
-
-Tous les entiers sont **big-endian**.
+### 3.1 Déplacement (PC → robot), 12 octets
 
 ```
 offset  taille  champ
-0       2       en-tête fixe : 0xAA 0x55
-2       1       version du protocole (1)
-3       1       type de message
-4       1       numéro de séquence (0-255, incrémenté à chaque message du PC)
-5       1       longueur de la charge utile (N)
-6       N       charge utile
-6+N     2       CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) sur les octets 2 à 5+N
+0       2       synchro : AA 55
+2       1       destinataire : 52 (seuls les messages portant cet octet sont pour le robot)
+3       1       numéro de séquence (0-255, incrémenté à chaque message du PC)
+4       2       avant/arrière (int16)
+6       2       translation (int16)
+8       2       rotation (int16)
+10      2       CRC-16 sur les octets 2 à 9
 ```
 
-La longueur explicite permet de faire évoluer les types de messages sans casser l'analyse.
+Exemple, avant = 100, séquence 7 : `AA 55 | 52 | 07 | 00 64 | 00 00 | 00 00 | CRC16`.
 
-### 3.2 Types de messages
+### 3.2 Arrêt
 
-Du PC vers le robot :
+L'arrêt est un déplacement nul : les trois valeurs à zéro. Il n'existe pas de message dédié.
 
-| Type | Nom | Charge utile |
-|------|-----|--------------|
-| `0x01` | MOVE | 3 × `int16` : avant/arrière, translation, rotation (6 octets) |
-| `0x03` | PING | vide |
-
-Du robot vers le PC :
-
-| Type | Nom | Charge utile |
-|------|-----|--------------|
-| `0x81` | ACK | vide ; la séquence reprend celle du message acquitté |
-| `0x82` | NACK | 1 octet de code d'erreur (voir 3.4) |
-| `0x83` | PONG | vide |
-
-Exemple, MOVE avant = 100, séquence 7 :
+### 3.3 Acquittement (robot → PC), 5 octets
 
 ```
-AA 55 | 01 | 01 | 07 | 06 | 00 64 00 00 00 00 | CRC16
+offset  taille  champ
+0       2       synchro : AA 55
+2       1       numéro de séquence du message acquitté
+3       2       CRC-16 sur l'octet 2
 ```
 
-Soit 14 octets au total pour un MOVE.
+Le PC attend l'ACK qui reprend le numéro de séquence de son message. Sans ACK valide, la commande échoue.
 
-### 3.3 Comportement du récepteur (ESP8266)
+### 3.4 Comportement du récepteur (Arduino)
 
-1. **Synchronisation** : lire les octets jusqu'à trouver `AA 55`, puis lire l'en-tête et la
-   longueur, puis la charge utile et le CRC.
-2. **Validation** : si le CRC, la version ou le type est invalide, rejeter le message, répondre
-   NACK et reprendre la recherche de `AA 55` à l'octet suivant l'en-tête rejeté.
-3. **Exécution** : transmettre le MOVE au contrôleur par I2C (un MOVE nul arrête le robot), puis répondre ACK.
-4. **Watchdog** : si aucun message valide n'est reçu pendant **300 ms** (valeur à ajuster),
-   envoyer `(0, 0, 0)` au contrôleur. Le PC doit donc renvoyer MOVE en continu
-   (toutes les 100 ms environ) tant qu'une commande est active.
-5. **Perte de connexion** : à la fermeture de la connexion TCP, envoyer aussi `(0, 0, 0)`.
-6. **Bornes** : borner les valeurs reçues à la plage acceptée par le contrôleur
-   (±255 à confirmer) et répondre NACK au-delà.
-
-### 3.4 Codes d'erreur NACK
-
-| Code | Signification |
-|------|---------------|
-| `0x01` | CRC invalide |
-| `0x02` | Version non supportée |
-| `0x03` | Type de message inconnu |
-| `0x04` | Valeur hors limites |
-| `0x05` | Longueur de charge utile incorrecte |
+1. **Synchronisation** : chercher `AA 55`. Si le message qui suit n'est pas valide (destinataire ou CRC faux), avancer d'un octet et chercher à nouveau `AA 55`. Un message invalide n'est jamais exécuté et n'a pas d'ACK.
+2. **Exécution** : envoyer les trois valeurs au contrôleur par I2C, puis répondre par l'ACK.
 
 ### 3.5 Comportement du client (PC)
 
-- Envoie MOVE toutes les ~100 ms pendant la durée d'une instruction, puis un MOVE nul (arrêt).
-- Compare le numéro de séquence des ACK/NACK reçus ; signale une erreur si les ACK cessent ou
-  si un NACK arrive.
-- Envoie un MOVE nul à la sortie, y compris sur erreur ou Ctrl-C (comme aujourd'hui).
+- Envoie un déplacement par message, répété `repeat` fois au début d'une commande (voir `docs/cli.md`).
+- Après chaque envoi, attend l'ACK de ce numéro de séquence. S'il est absent ou incorrect, la commande échoue (`RobotLinkError`).
+- Envoie un déplacement nul à la fin d'une commande et à la sortie, y compris sur erreur ou Ctrl-C.
 
-## 4. Sécurité d'accès
+## 4. Non implémenté
 
-À décider, par ordre de simplicité croissante :
-- sortir le mot de passe WiFi du code source (fichier de configuration non versionné) ;
-- accepter uniquement l'adresse IP du PC de pilotage ;
-- ajouter un jeton partagé en début de connexion.
+- **NACK** : le récepteur n'indique pas pourquoi un message est rejeté. Le PC constate l'absence d'ACK.
+- **Watchdog** : si aucun message n'arrive pendant 300 ms, le robot devrait s'arrêter. Ce n'est pas encore fait côté firmware.
+- **Sécurité d'accès** : à décider, par ordre de simplicité croissante :
+  - sortir le mot de passe WiFi du code source (fichier de configuration non versionné) ;
+  - accepter uniquement l'adresse IP du PC de pilotage ;
+  - ajouter un jeton partagé en début de connexion.
 
 ## 5. Alternatives écartées
 
-- **UDP** : envoi continu sans connexion, adapté avec watchdog, mais impose de gérer pertes et
-  réordonnancements ; TCP suffit ici.
-- **HTTP/JSON ou WebSocket** : plus lisible, mais plus lourd pour un ESP8266, sans bénéfice ici.
+- **UDP** : envoi continu sans connexion, adapté avec watchdog, mais impose de gérer pertes et réordonnancements. TCP suffit ici.
+- **HTTP/JSON ou WebSocket** : plus lisible, mais plus lourd pour un microcontrôleur, sans bénéfice ici.
 
-## 6. Points à valider avant implémentation
+## 6. Points à valider
 
-- Comportement du contrôleur I2C quand plus aucune trame n'arrive (code non consulté).
+- Comportement du contrôleur I2C quand plus aucune trame n'arrive.
 - Plage réelle d'intensité acceptée (±255 supposé).
-- Sens exact des trois valeurs (avant/arrière, translation, rotation, d'après les commentaires
-  `wheelSpeed`, `wheelAngle`, `wheelRotation`).
-- Le firmware de l'ESP8266 appartient à un autre dépôt : sa modification doit être convenue
-  avec son propriétaire.
+- Sens exact des trois valeurs (avant/arrière, translation, rotation).
+- Le firmware appartient au dépôt `reception-wifi-robot-autonome` : toute modification doit être convenue avec son propriétaire.
 
 ## 7. Impact sur la console
 
-Seul `src/robot_console/protocol.py` (encodage) et `client.py` (cadence, lecture des ACK)
-changeraient ; la CLI, les instructions et le langage `.rbs` restent identiques.
+Les fichiers `src/robot_core/protocol.py` (encodage) et `src/robot_core/client.py` (attente de l'ACK) sont les seuls concernés. La CLI, les instructions et le langage `.rbs` restent identiques.

@@ -6,12 +6,11 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from robot_web.controller import RobotController
-from robot_core.protocol import encode_ack
+from robot_core.protocol import FRAME_SIZE, encode_ack
 from robot_core.settings import Settings
 
-# En-tête (6 octets) : sync(2), version, type, séquence, longueur. Puis charge utile et CRC (2).
-HEADER_SIZE = 6
-CRC_SIZE = 2
+# Un déplacement nul sur les trois axes : c'est l'arrêt du robot.
+STOP_PAYLOAD = bytes(6)
 
 
 class FakeRobot:
@@ -32,13 +31,9 @@ class FakeRobot:
     def frames(self) -> list[bytes]:
         return list(self.messages)
 
-    def types(self) -> list[int]:
-        """Type de chaque message reçu."""
-        return [message[3] for message in self.messages]
-
     def payloads(self) -> list[bytes]:
-        """Charge utile de chaque message reçu (trois int16 pour un MOVE)."""
-        return [message[6 : 6 + message[5]] for message in self.messages]
+        """Charge utile (les trois int16) de chaque message reçu."""
+        return [message[4:10] for message in self.messages]
 
     def close(self) -> None:
         self._stopped.set()
@@ -60,12 +55,10 @@ class FakeRobot:
         with connection:
             while chunk := connection.recv(1024):
                 pending += chunk
-                while len(pending) >= HEADER_SIZE and (
-                    size := HEADER_SIZE + pending[5] + CRC_SIZE
-                ) <= len(pending):
-                    message, pending = pending[:size], pending[size:]
+                while len(pending) >= FRAME_SIZE:
+                    message, pending = pending[:FRAME_SIZE], pending[FRAME_SIZE:]
                     self.messages.append(message)
-                    connection.sendall(encode_ack(message[4]))
+                    connection.sendall(encode_ack(message[3]))
 
 
 @pytest.fixture
@@ -88,6 +81,3 @@ def wait_until(condition: Callable[[], bool], timeout: float = 3.0) -> bool:
             return True
         time.sleep(0.01)
     return condition()
-
-# Un déplacement nul sur les trois axes : c'est l'arrêt du robot.
-STOP_PAYLOAD = bytes(6)

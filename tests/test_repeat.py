@@ -13,7 +13,7 @@ from robot_web.script_store import ScriptStore
 
 
 def _move_frames(robot: FakeRobot) -> int:
-    return robot.payloads().count(encode_move(Axis.FORWARD, 100, 0)[6:12])
+    return robot.payloads().count(encode_move(Axis.FORWARD, 100, 0)[4:10])
 
 
 def test_default_sends_the_command_once(robot: FakeRobot) -> None:
