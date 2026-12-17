@@ -113,16 +113,24 @@ class RobotClient:
         try:
             for step, instruction in enumerate(items, start=1):
                 if self._cancel.is_set():
-                    return
+                    break
                 if on_step is not None:
                     on_step(step)
                 followed_by_move = step < len(items) and isinstance(items[step], Move)
                 self._execute(instruction, followed_by_move)
-        finally:
-            if self._robot_moving:
-                self._robot_moving = False
-                with contextlib.suppress(OSError, RobotLinkError):
-                    self._send_burst(encode_stop, self._pending_repeat)
+        except BaseException:
+            # Une erreur est déjà en cours : l'arrêt est tenté sans masquer cette erreur.
+            with contextlib.suppress(OSError, RobotLinkError):
+                self._stop_pending_move()
+            raise
+        # Sans erreur, un échec de cet arrêt est signalé à l'appelant.
+        self._stop_pending_move()
+
+    def _stop_pending_move(self) -> None:
+        """Envoie l'arrêt d'un déplacement enchaîné resté ouvert (interruption en cours de série)."""
+        if self._robot_moving:
+            self._robot_moving = False
+            self._send_burst(encode_stop, self._pending_repeat)
 
     def _execute(self, instruction: Instruction, followed_by_move: bool) -> None:
         match instruction:

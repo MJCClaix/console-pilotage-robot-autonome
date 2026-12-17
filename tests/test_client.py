@@ -9,7 +9,7 @@ from conftest import STOP_PAYLOAD, FakeRobot, wait_until
 from robot_core.client import RobotClient
 from robot_core.errors import RobotLinkError
 from robot_core.instructions import Axis, Move, Sleep
-from robot_core.protocol import ACK_SIZE, encode_move
+from robot_core.protocol import ACK_SIZE, encode_ack, encode_move
 from robot_core.settings import Settings
 
 
@@ -65,4 +65,26 @@ def test_silent_robot_raises_user_facing_link_error() -> None:
     with pytest.raises(RobotLinkError, match="réception du message par le robot"):
         with RobotClient(settings) as client:
             client.run([Move(axis=Axis.FORWARD, intensity=100, duration=0.05)])
+    server.close()
+
+
+def test_missing_ack_of_final_stop_is_not_swallowed() -> None:
+    # Le robot acquitte le premier mouvement, mais pas l'arrêt envoyé après l'interruption.
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def robot() -> None:
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(1024)
+            connection.sendall(encode_ack(0))
+            connection.recv(1024)  # reçoit l'arrêt, sans l'acquitter
+            time.sleep(1)
+
+    threading.Thread(target=robot, daemon=True).start()
+    cancel = threading.Event()
+    threading.Timer(0.1, cancel.set).start()
+    settings = Settings(host="127.0.0.1", port=server.getsockname()[1], timeout=0.2)
+    chained = [Move(axis=Axis.FORWARD, intensity=100, duration=30), Move(axis=Axis.ROTATION, intensity=50, duration=1)]
+    with pytest.raises(RobotLinkError), RobotClient(settings, cancel) as client:
+        client.run(chained)
     server.close()

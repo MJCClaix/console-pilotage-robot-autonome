@@ -57,6 +57,17 @@ code { font-family: var(--mono); font-size: 0.85em; background: rgba(255,255,255
 
 .runstate { display: flex; align-items: center; gap: 14px; }
 .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); }
+.runstate[data-state="error"] .dot { background: var(--danger); }
+.runstate[data-state="error"] .runtext strong { color: var(--danger); }
+
+.alert {
+  display: flex; align-items: center; gap: 14px; margin: 18px 28px 0; padding: 14px 18px;
+  border-radius: 14px; border: 1px solid rgba(255,93,115,.45); border-left: 4px solid var(--danger);
+  background: rgba(255,93,115,.12);
+}
+.alert[hidden] { display: none; }
+.alert-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.alert-text span { overflow-wrap: anywhere; line-height: 1.45; white-space: pre-line; }
 .runstate[data-state="running"] .dot { background: var(--accent-2); box-shadow: 0 0 0 0 rgba(77,226,197,.6); animation: pulse 1.4s infinite; }
 .runtext { display: flex; flex-direction: column; min-width: 150px; }
 .runtext small { color: var(--muted); }

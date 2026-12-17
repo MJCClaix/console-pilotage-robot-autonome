@@ -22,6 +22,7 @@
     steps: [],
     chip: "forward",
     lastRunId: null,
+    dismissedRunId: null,
     status: null,
     history: [],
     historyIndex: 0,
@@ -67,6 +68,9 @@
     terminalInput: $("#terminal-input"),
     clear: $("#clear-btn"),
     toasts: $("#toasts"),
+    errorBanner: $("#error-banner"),
+    errorMessage: $("#error-message"),
+    errorClose: $("#error-close"),
   };
 
   async function api(path, { method = "GET", body } = {}) {
@@ -89,7 +93,7 @@
     return data;
   }
 
-  function toast(message, kind = "info") {
+  function toast(message, kind = "info", duration = 4200) {
     const node = document.createElement("div");
     node.className = `toast ${kind}`;
     node.textContent = message;
@@ -97,7 +101,7 @@
     setTimeout(() => {
       node.classList.add("leaving");
       setTimeout(() => node.remove(), 260);
-    }, 4200);
+    }, duration);
   }
 
   /** Exécute une action en affichant l'erreur éventuelle dans une notification. */
@@ -436,13 +440,19 @@
     error: ["Exécution en erreur", "error"],
   };
 
+  const isError = (status) => !status.running && status.outcome === "error";
+
   function renderStatus(status) {
     const running = status.running;
-    el.runstate.dataset.state = running ? "running" : "idle";
+    el.runstate.dataset.state = running ? "running" : isError(status) ? "error" : "idle";
     if (running) {
       el.stateText.textContent = status.label === "script" ? "Script en cours" : "Commande en cours";
       el.stateDetail.textContent = `Instruction ${Math.max(status.step, 1)} sur ${status.total}`;
       el.progress.style.width = `${(Math.max(status.step - 1, 0) / Math.max(status.total, 1)) * 100}%`;
+    } else if (isError(status)) {
+      el.stateText.textContent = OUTCOMES.error[0];
+      el.stateDetail.textContent = "Voir le détail ci-dessous";
+      el.progress.style.width = "0";
     } else {
       el.stateText.textContent = "Au repos";
       el.stateDetail.textContent = status.outcome ? OUTCOMES[status.outcome][0] : "Aucune exécution en cours";
@@ -451,11 +461,27 @@
     el.stop.disabled = !running;
   }
 
+  /** Bandeau persistant : reste affiché jusqu'à sa fermeture ou la prochaine exécution. */
+  function renderErrorBanner(status) {
+    const show = isError(status) && status.run_id !== state.dismissedRunId;
+    el.errorBanner.hidden = !show;
+    if (show) el.errorMessage.textContent = status.error || "Raison inconnue.";
+  }
+
   function notifyOutcome(status) {
     if (status.running || !status.outcome) return;
     const [message, kind] = OUTCOMES[status.outcome];
-    toast(status.error ? `${message} : ${status.error}` : message, kind);
+    if (status.outcome === "error") {
+      toast(`${message} : ${status.error || "raison inconnue"}`, kind, 9000);
+    } else {
+      toast(message, kind);
+    }
   }
+
+  el.errorClose.addEventListener("click", () => {
+    if (state.status) state.dismissedRunId = state.status.run_id;
+    el.errorBanner.hidden = true;
+  });
 
   async function refreshStatus() {
     let status;
@@ -466,6 +492,7 @@
       return;
     }
     renderStatus(status);
+    renderErrorBanner(status);
     if (state.lastRunId !== null && status.run_id !== state.lastRunId) notifyOutcome(status);
     state.lastRunId = status.run_id;
     state.status = status;

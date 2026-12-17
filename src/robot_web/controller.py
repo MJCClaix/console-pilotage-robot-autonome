@@ -8,7 +8,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict
 
 from robot_core.client import RobotClient
-from robot_core.errors import RobotConsoleError
+from robot_core.errors import RobotConsoleError, connection_error
 from robot_core.instructions import Instruction
 from robot_core.settings import Settings, load_settings
 
@@ -127,5 +127,8 @@ class RobotController:
     ) -> None:
         # L'erreur est déjà enregistrée dans l'état par `_track` : le thread s'arrête là.
         with contextlib.suppress(Exception), self._track(cancel):
-            with RobotClient(settings, cancel) as client:
-                client.run(instructions, on_step=lambda step: self._update(step=step))
+            try:
+                with RobotClient(settings, cancel) as client:
+                    client.run(instructions, on_step=lambda step: self._update(step=step))
+            except OSError as exc:
+                raise connection_error(settings.host, settings.port, exc) from exc

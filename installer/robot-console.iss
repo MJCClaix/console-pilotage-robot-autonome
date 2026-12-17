@@ -8,7 +8,7 @@
 ; Installation par utilisateur, sans droits administrateur, dans %LOCALAPPDATA%\Programs.
 
 #define AppName "Console de pilotage du robot"
-#define AppVersion "0.1.6"
+#define AppVersion "0.1.7"
 
 [Setup]
 ChangesEnvironment=yes

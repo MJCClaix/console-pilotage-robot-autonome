@@ -44,6 +44,8 @@ def test_connection_failure_is_reported() -> None:
     status = controller.status()
     assert status.outcome is RunOutcome.ERROR
     assert status.error
+    assert "127.0.0.1:1" in status.error
+    assert "WiFi" in status.error
 
 
 def test_can_run_again_after_finish(controller: RobotController) -> None:
